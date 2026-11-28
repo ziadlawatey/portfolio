@@ -1,16 +1,21 @@
 (() => {
-  if (!matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+  "use strict";
 
-  const root = document.documentElement;
-  const el = document.createElement("div");
-  el.className = "glass-cursor";
-  el.dataset.state = "default";
-  el.setAttribute("aria-hidden", "true");
-  el.innerHTML =
-    '<span class="gc-glass"></span><span class="gc-outline"></span>';
-  document.body.appendChild(el);
+  const ACTIVE_CLASS = "has-glass-cursor";
+  const VISIBLE_CLASS = "visible";
+  const MOUSE = "mouse";
 
-  const HOTSPOT = {
+  const SELECTORS = {
+    blocked: ':disabled, [aria-disabled="true"], .cursor-not-allowed',
+    grabbing: ".cursor-grabbing",
+    draggable: '[draggable="true"]',
+    text: 'input:not([type="submit"], [type="button"], [type="checkbox"], [type="radio"]), textarea, [contenteditable="true"]',
+    pointer:
+      'a, button, [role="button"], summary, select, label[for], input[type="submit"], input[type="button"]',
+  };
+
+  // Click point of each cursor, in px from the top left of the cursor image.
+  const HOTSPOTS = {
     default: [5.5, 3],
     pointer: [12.5, 2.5],
     text: [14, 14],
@@ -18,95 +23,178 @@
     "not-allowed": [4.5, 3],
   };
 
-  const BLOCKED = ':disabled, [aria-disabled="true"], .cursor-not-allowed';
-  const GRAB = '[draggable="true"]';
-  const TEXT =
-    'input:not([type="submit"]):not([type="button"]):not([type="checkbox"]):not([type="radio"]), textarea, [contenteditable="true"]';
-  const POINTER =
-    'a, button, [role="button"], summary, select, label[for], input[type="submit"], input[type="button"]';
+  function resolveState(target, nativeCursor, pressed) {
+    if (!(target instanceof Element)) return "default";
+    if (target.closest(SELECTORS.blocked)) return "not-allowed";
 
-  let x = 0;
-  let y = 0;
-  let target = null;
-  let pressed = false;
-  let state = "default";
-  let frame = 0;
+    const isGrabbing =
+      target.closest(SELECTORS.grabbing) ||
+      nativeCursor.includes("grabbing") ||
+      (pressed &&
+        (target.closest(SELECTORS.draggable) || nativeCursor.includes("grab")));
+    if (isGrabbing) return "grabbing";
 
-  let cachedTarget = null;
-  let cachedCursor = "auto";
-
-  // Reads the cursor your CSS gives the element, ignoring the "cursor: none" hiding rule
-  function nativeCursor(t) {
-    if (t === cachedTarget) return cachedCursor;
-    const had = root.classList.contains("has-glass-cursor");
-    root.classList.remove("has-glass-cursor");
-    cachedCursor = getComputedStyle(t).cursor;
-    if (had) root.classList.add("has-glass-cursor");
-    cachedTarget = t;
-    return cachedCursor;
-  }
-
-  function pick(t) {
-    if (!(t instanceof Element)) return "default";
-    if (t.closest(BLOCKED)) return "not-allowed";
-
-    const c = nativeCursor(t);
-
+    if (nativeCursor.includes("not-allowed")) return "not-allowed";
+    if (target.closest(SELECTORS.text) || nativeCursor.includes("text"))
+      return "text";
     if (
-      t.closest(".cursor-grabbing") ||
-      (pressed && t.closest(GRAB)) ||
-      c.includes("grabbing") ||
-      (pressed && c.includes("grab"))
+      target.closest(SELECTORS.pointer) ||
+      nativeCursor.includes("pointer") ||
+      nativeCursor.includes("grab")
     )
-      return "grabbing";
-    if (c.includes("not-allowed")) return "not-allowed";
-    if (t.closest(TEXT) || c.includes("text")) return "text";
-    if (c.includes("pointer") || c.includes("grab") || t.closest(POINTER))
       return "pointer";
+
     return "default";
   }
 
-  function draw() {
-    frame = 0;
-    const [hx, hy] = HOTSPOT[state];
-    el.style.transform = `translate3d(${x - hx}px, ${y - hy}px, 0)`;
-  }
+  class GlassCursor {
+    #root = document.documentElement;
+    #el = document.createElement("div");
+    #abort = new AbortController();
+    #probe = { target: null, cursor: "auto" };
+    #state = "default";
+    #target = null;
+    #x = 0;
+    #y = 0;
+    #pressed = false;
+    #active = false;
+    #frame = 0;
 
-  function update() {
-    const next = pick(target);
-    if (next !== state) {
-      state = next;
-      el.dataset.state = next;
+    constructor() {
+      this.#build();
+      this.#bind();
     }
-    if (!frame) frame = requestAnimationFrame(draw);
+
+    destroy() {
+      this.#abort.abort();
+      this.#deactivate();
+      cancelAnimationFrame(this.#frame);
+      this.#el.remove();
+    }
+
+    #build() {
+      this.#el.className = "glass-cursor";
+      this.#el.dataset.state = this.#state;
+      this.#el.setAttribute("aria-hidden", "true");
+
+      for (const className of ["gc-glass", "gc-outline"]) {
+        const layer = document.createElement("span");
+        layer.className = className;
+        this.#el.append(layer);
+      }
+
+      document.body.append(this.#el);
+    }
+
+    #bind() {
+      const { signal } = this.#abort;
+
+      document.addEventListener("pointermove", (e) => this.#track(e), {
+        signal,
+        passive: true,
+      });
+      document.addEventListener("pointerdown", (e) => this.#track(e, true), {
+        signal,
+      });
+      for (const type of ["pointerup", "pointercancel"]) {
+        document.addEventListener(type, (e) => this.#track(e, false), {
+          signal,
+        });
+      }
+
+      // Give the real cursor back whenever the page stops receiving mouse
+      // events: leaving the window, focusing DevTools, switching tabs.
+      document.addEventListener(
+        "mouseout",
+        (e) => {
+          if (!e.relatedTarget) this.#deactivate();
+        },
+        { signal },
+      );
+      window.addEventListener("blur", () => this.#deactivate(), { signal });
+      document.addEventListener(
+        "visibilitychange",
+        () => document.hidden && this.#deactivate(),
+        { signal },
+      );
+    }
+
+    #track(e, pressed = this.#pressed) {
+      if (e.pointerType !== MOUSE) {
+        this.#deactivate();
+        return;
+      }
+
+      if (pressed !== this.#pressed) this.#probe.target = null;
+
+      this.#x = e.clientX;
+      this.#y = e.clientY;
+      this.#target = e.target;
+      this.#pressed = pressed;
+
+      this.#activate();
+      this.#refresh();
+    }
+
+    #activate() {
+      if (this.#active) return;
+      this.#active = true;
+      this.#root.classList.add(ACTIVE_CLASS);
+      this.#el.classList.add(VISIBLE_CLASS);
+    }
+
+    #deactivate() {
+      if (!this.#active) return;
+      this.#active = false;
+      this.#root.classList.remove(ACTIVE_CLASS);
+      this.#el.classList.remove(VISIBLE_CLASS);
+    }
+
+    #refresh() {
+      const next = resolveState(
+        this.#target,
+        this.#nativeCursor(this.#target),
+        this.#pressed,
+      );
+
+      if (next !== this.#state) {
+        this.#state = next;
+        this.#el.dataset.state = next;
+      }
+
+      if (!this.#frame) {
+        this.#frame = requestAnimationFrame(() => this.#render());
+      }
+    }
+
+    #render() {
+      this.#frame = 0;
+      const [hx, hy] = HOTSPOTS[this.#state];
+      this.#el.style.transform = `translate3d(${this.#x - hx}px, ${this.#y - hy}px, 0)`;
+    }
+
+    // The cursor your own CSS assigns to the element, read with the
+    // "cursor: none" rule switched off for the duration of the lookup.
+    #nativeCursor(target) {
+      if (!(target instanceof Element)) return "auto";
+      if (target === this.#probe.target) return this.#probe.cursor;
+
+      this.#root.classList.remove(ACTIVE_CLASS);
+      const cursor = getComputedStyle(target).cursor;
+      this.#root.classList.add(ACTIVE_CLASS);
+
+      this.#probe = { target, cursor };
+      return cursor;
+    }
   }
 
-  document.addEventListener(
-    "mousemove",
-    (e) => {
-      x = e.clientX;
-      y = e.clientY;
-      target = e.target;
-      root.classList.add("has-glass-cursor");
-      el.classList.add("visible");
-      update();
-    },
-    { passive: true },
-  );
+  const init = () => {
+    if (!document.querySelector(".glass-cursor")) new GlassCursor();
+  };
 
-  document.addEventListener("mousedown", () => {
-    pressed = true;
-    cachedTarget = null;
-    update();
-  });
-
-  document.addEventListener("mouseup", () => {
-    pressed = false;
-    cachedTarget = null;
-    update();
-  });
-
-  root.addEventListener("mouseleave", () => {
-    el.classList.remove("visible");
-  });
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init, { once: true });
+  } else {
+    init();
+  }
 })();

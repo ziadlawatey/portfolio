@@ -277,12 +277,11 @@ main {
   flex: 0 0 100%;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  /* grid-template-rows: repeat(2, auto); */
   align-content: start;
   gap: 1rem;
   padding: 2rem;
-  height: calc(100vh - 16.25rem);
-  overflow-y: scroll;
+  height: calc(100vh - 15.9rem);
+  overflow-y: hidden;
   visibility: hidden;
   transition:
     transform 0.45s ease,
@@ -302,6 +301,7 @@ main {
 #work:has(#f-design:checked) .graphic-projects {
   visibility: visible;
   transition-delay: 0s;
+  overflow-y: scroll;
 }
 
 #menu {
@@ -326,9 +326,39 @@ main {
 }
 
 .fields {
+  --gap: 0.5rem;
+  --i: 0;
   position: relative;
   display: flex;
   text-align: center;
+  column-gap: var(--gap);
+}
+
+.fields::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc((100% - 2 * var(--gap)) / 3);
+  height: 100%;
+  border-radius: 2rem;
+  background: var(--accent);
+  transform: translateX(calc(var(--i) * (100% + var(--gap))));
+  transition: transform 0.3s ease;
+}
+
+.fields:has(#f-android:checked) {
+  --i: 1;
+}
+
+.fields:has(#f-design:checked) {
+  --i: 2;
+}
+
+#f-android:checked + label:hover,
+#f-web:checked + label:hover,
+#f-design:checked + label:hover {
+  background-color: transparent;
 }
 
 .fields li {
@@ -336,18 +366,20 @@ main {
 }
 
 .fields label {
+  position: relative; /* paints above the highlight */
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: 0.6rem 0;
-  width: 100%;
-  height: 50px;
-  box-sizing: border-box;
   border-radius: 2rem;
   color: var(--text);
-  cursor: pointer;
-  z-index: 1;
-  transition: color 0.2s;
+  padding: 0.7rem;
+  transition:
+    color 0.2s,
+    background 0.4s;
+}
+
+.fields label:hover {
+  background-color: rgba(255, 255, 255, 0.142);
 }
 
 .project-card {
@@ -375,17 +407,48 @@ main {
 }
 
 .card-header a {
-  display: inline-flex;
-  background-color: #c378f1;
-  padding: 0.3rem;
+  position: relative;
+  display: flex;
   align-items: center;
-  justify-content: center;
-  border-radius: 0.8rem;
+  background-color: #c378f1;
+  border-radius: 1.2rem;
+  font-size: 0.8rem;
+  overflow-y: hidden;
+  text-wrap: none;
+  transition: width 0.5s;
+}
+
+.open-in-github p {
+  display: none;
+}
+
+.open-in-github:before {
+  content: "Open";
+  position: absolute;
+  transform: translateX(-200%);
+  right: 15%;
+  transition: transform 0.5s;
+}
+
+.open-in-github:after {
+  content: "";
+  width: 0;
+  transition: width 0.5s;
+}
+
+.open-in-github:hover::before {
+  transform: translateX(0);
+}
+
+.open-in-github:hover::after {
+  width: 3rem;
 }
 
 .card-header svg {
-  width: 1.6rem;
-  height: 1.6rem;
+  background-color: inherit;
+  z-index: 1;
+  width: 2.3rem;
+  height: 2.3rem;
 }
 
 .project-title {
@@ -398,8 +461,28 @@ main {
 }
 
 .card-preview {
+  position: relative;
   overflow: hidden;
   border-radius: 1rem;
+}
+
+.card-preview::before {
+  content: "";
+  position: absolute;
+  background-color: #ffffff45;
+  width: 100%;
+  height: 10%;
+  z-index: 1;
+  top: -100%;
+  rotate: 30deg;
+  scale: 1.2;
+  transition: top 0.6s ease-out;
+  cursor: pointer;
+}
+
+.card-preview:hover::before {
+  cursor: pointer;
+  top: 200%;
 }
 
 .card-preview img {
@@ -416,25 +499,6 @@ main {
 
 .project-description {
   color: var(--text);
-}
-
-.selected-background {
-  position: absolute;
-  width: calc(100% / 3);
-  height: 100%;
-  left: 0;
-  top: 0;
-  z-index: -1;
-  background: var(--accent);
-  border-radius: 2rem;
-  transition: transform 0.3s ease;
-}
-
-.fields:has(#f-android:checked) .selected-background {
-  transform: translateX(100%);
-}
-.fields:has(#f-design:checked) .selected-background {
-  transform: translateX(200%);
 }
 
 .fields input:checked + label {
