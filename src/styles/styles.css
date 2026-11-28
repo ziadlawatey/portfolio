@@ -29,7 +29,7 @@
 
   --header-h: 100px;
   /* space above and below the header */
-  --header-gap: 4.85em;
+  --header-gap: calc(4.85em);
   /* height of the hero so the first screen is filled */
   --home-h: calc(100vh - var(--header-h) - 2 * var(--header-gap));
 }
@@ -39,6 +39,7 @@
 } */
 
 body {
+  /* padding: 20rem 0 0; */
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -53,7 +54,7 @@ main {
 
 .main-header {
   position: sticky;
-  top: 0;
+  top: 13px;
   z-index: 100;
   display: flex;
   align-items: center;
@@ -62,16 +63,30 @@ main {
   padding: 0 10%;
   height: var(--header-h);
   margin: var(--header-gap) 0;
-  background: var(--bg-gradient);
+  background: linear-gradient(
+    90deg,
+    #0f0524db -5%,
+    #2c1752db 50%,
+    #482a78db 100%
+  );
+
+  backdrop-filter: blur(13px);
+
   font-weight: 600;
   background-attachment: fixed;
-  /* transition: border-bottom 0.1s; */
-  /* box-shadow 0.3s; */
+  bottom: 500px;
+  border-radius: 1.3rem;
+  transition:
+    width 0.4s,
+    padding 0.5s,
+    box-shadow 0.3s;
 }
 
 .main-header.scrolled {
-  border-bottom: 1px solid var(--border-soft);
-  box-shadow: 0 4px 20px -10px rgba(0, 0, 0, 0.277);
+  width: 80%;
+  padding: 0 3%;
+  border: 1px solid var(--border-soft);
+  box-shadow: 0 4px 20px -15px rgba(0, 0, 0, 0.277);
 }
 
 .header-logo {
