@@ -41,9 +41,19 @@ ul {
   list-style: none;
 }
 
+header,
+ul {
+  user-select: none;
+}
+
 a {
+  display: flex;
   text-decoration: none;
   color: inherit;
+}
+
+label {
+  display: inline-block;
 }
 
 img {
